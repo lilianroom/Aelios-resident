@@ -1,6 +1,7 @@
 // The resident: one Think agent in one Durable Object. The web page, Telegram and WeCom (the last two only when
 // they are set up) are doors into the same conversation.
 
+import { ThreadTrials } from "./resident/thread-trials";
 import {
   Think,
   type ChatErrorClassification,
@@ -411,6 +412,19 @@ export class Resident extends Think<Env> {
 
   async webModel() { return this.#services.config().webModel(); }
   async webModels() { return this.#services.config().webModels(); }
+  #threadTrials = new ThreadTrials({
+    enabled: () => this.#services.tasks().isOn(),
+    busy: () => this.#services.turnLifecycle().turnBusy(),
+    catalog: () => this.webModels(),
+    model: id => this.resolveModel(this.#services.models().chatModel(id, { auxiliary: true, thinking: false })),
+    record: step => this.#services.models().recordUsage(step, { kind: "trial", via: "" }),
+    read: () => this.#services.config().settings("thread_suggestions")?.value,
+    save: value => this.#services.config().saveSetting("thread_suggestions", value)
+  });
+  webThreadSuggestions() { return this.#threadTrials.checked(); }
+  webThreadCatalog() { return this.#threadTrials.list(); }
+  webTryThreadModel(id: unknown) { return this.#threadTrials.verify(id); }
+
   async webSetModel(id: string) { return this.#services.config().webSetModel(id); }
   async webPersona() { return this.#services.config().webPersona(); }
   async webSetPersona(text: string) { return this.#services.config().webSetPersona(text); }

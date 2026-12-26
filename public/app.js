@@ -429,6 +429,9 @@ function resident() {
       if (this.resetQuota) this.resetQuota();
       this.config = { fields: [], voice: { hears: null, gap: 'off', keyFrom: null }, telegram: { from: null, bot: null, here: false, error: null, lastError: null },
         wecom: { gap: 'off', allowed: [], relay: null, error: null, refused: null } };
+      this.threadFinder.stop = true;
+      this.threadFinder = { query: '', items: [], selected: [], remaining: 0, busy: false, stop: false, note: '', limited: false };
+      this.threadChecked = [];
       this.configSection = '';
       this.configDraft = {};
       this.configError = {};

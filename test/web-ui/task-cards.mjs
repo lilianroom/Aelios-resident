@@ -180,3 +180,34 @@ assert.equal(page.roleError, 'Install failed');
 assert.deepEqual(copy(page.cloud.roles), beforeFailedInstall);
 assert.equal(page.roleBusy, false);
 console.log('PASS recommended roles: opt-in installs, duplicates, limits, busy and failure handling');
+
+// Fetching and cancelling never call a model. A success is a suggestion, not a change of the selected model.
+{
+  const trial = vm.runInContext('resident()', context);
+  trial.authed = true;
+  const sent = [];
+  trial.api = async (path, opts) => {
+    sent.push([path, opts.body]);
+    if (path.endsWith('/list')) return { models: ['p/first', 'p/second'], verified: [], remaining: 30 };
+    return { ok: true };
+  };
+  const before = trial.model.model;
+  await trial.findThreadModels();
+  trial.threadFinder.query = 'SECOND';
+  assert.equal(trial.threadMatches()[0].id, 'p/second');
+  trial.threadFinder.selected = ['p/second'];
+  const old = context.confirm;
+  try {
+    context.confirm = () => false;
+    await trial.runThreadTrials();
+    assert.equal(sent.length, 1);
+    context.confirm = () => true;
+    await trial.runThreadTrials();
+  } finally { context.confirm = old; }
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1][1].id, 'p/second');
+  assert.ok(trial.picksFor(taskModel).includes('p/second'));
+  assert.ok(trial.roleModels().includes('p/second'));
+  assert.equal(trial.model.model, before);
+  assert.equal(trial.configDraft.CLOUD_TASK_MODEL, undefined);
+}

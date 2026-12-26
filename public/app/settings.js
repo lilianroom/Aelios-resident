@@ -13,6 +13,83 @@ function residentSettingsPage(getEpoch, invalidateDoor) {
     config: { fields: [], voice: { hears: null, gap: 'off', keyFrom: null }, telegram: { from: null, bot: null, here: false, error: null, lastError: null },
       wecom: { gap: 'off', allowed: [], relay: null, error: null, refused: null } },
     configSection: '',
+    threadFinder: { query: '', items: [], selected: [], remaining: 0, busy: false, stop: false, note: '', limited: false },
+    threadChecked: [],
+    threadMatches() {
+      var panel = this.threadFinder;
+      var q = panel.query.trim().toLowerCase();
+      return panel.items.filter(function (row) { return row.id.toLowerCase().includes(q); }).slice(0, 60);
+    },
+    async findThreadModels() {
+      var panel = this.threadFinder;
+      if (this.miniApp || panel.busy) return;
+      var epoch = getEpoch();
+      Object.assign(panel, { busy: 'list', items: [], selected: [], query: '', note: '', limited: false });
+      try {
+        var result = await this.api('/web/thread-models/list', { method: 'POST', body: {} });
+        if (epoch !== getEpoch()) return;
+        if (!result.models) {
+          panel.note = this.threadProblem(result);
+          return;
+        }
+        this.threadChecked = result.verified;
+        panel.items = result.models.map(function (id) {
+          return { id: id, done: result.verified.includes(id), status: '' };
+        });
+        panel.remaining = result.remaining;
+        panel.limited = Boolean(result.limited);
+        if (!panel.items.length) panel.note = '没找到可列出的模型，请检查供应商或手动填写。';
+      } catch (error) {
+        if (epoch === getEpoch()) panel.note = '未能读取模型目录，请稍后重试。';
+      } finally { panel.busy = false; }
+    },
+    threadProblem(result) {
+      var notes = { expired: '清单已过期，请重新获取。', busy: '正在忙，稍后再试。', wait: '请稍等几秒再试。',
+        not_configured: '请先启用线程并检查模型服务。',
+        thread_catalog_full: '已验证模型清单已满。' };
+      return notes[result.code] || (result.code === 'unavailable' ? '未能读取 Aelios 的模型目录，可手动填写。' : '未通过') +
+        (result.status ? '（HTTP ' + result.status + '）' : '');
+    },
+    async runThreadTrials() {
+      var panel = this.threadFinder;
+      var queue = panel.items.filter(function (row) { return !row.done && panel.selected.includes(row.id); });
+      if (this.miniApp || panel.busy || !queue.length || queue.length > panel.remaining) return;
+      if (!confirm('将依次向以下 ' + queue.length + ' 个模型各发一次简短测试，可能计费。通过后加入线程备选，不切换当前模型。\n\n' +
+        queue.map(function (row) { return row.id; }).join('\n'))) return;
+      var epoch = getEpoch();
+      var passed = 0, attempted = 0;
+      panel.busy = 'trial';
+      panel.stop = false;
+      panel.query = '';
+      try {
+        for (var row of queue) {
+          if (epoch !== getEpoch() || panel.stop || !this.authed) break;
+          panel.note = '正在试跑 ' + (attempted + 1) + ' / ' + queue.length + '：' + row.id;
+          row.status = '试跑中…';
+          var result = await this.api('/web/thread-models/verify', { method: 'POST', body: { id: row.id } });
+          if (epoch !== getEpoch()) return;
+          attempted++;
+          if (result.ok) {
+            row.done = true;
+            row.status = '';
+            passed++;
+            panel.remaining--;
+            this.threadChecked = Array.from(new Set(this.threadChecked.concat(row.id)));
+            panel.selected = panel.selected.filter(function (id) { return id !== row.id; });
+          } else {
+            row.status = this.threadProblem(result);
+            if (['wait', 'busy', 'expired', 'thread_catalog_full', 'not_configured'].includes(result.code) || result.status === 429) break;
+          }
+          if (attempted < queue.length && !panel.stop) await new Promise(function (resolve) { setTimeout(resolve, 2650); });
+        }
+        panel.note = '已加入 ' + passed + ' 个，未通过 ' + (attempted - passed) + ' 个，未试 ' + (queue.length - attempted) + ' 个。';
+      } catch (error) {
+        if (epoch === getEpoch()) {
+          row.status = '结果未确认';
+          panel.note = '连接中断，已停止。请重新获取清单确认结果。';
+        }
+      } finally { panel.busy = false; }
+    },
     configMore: false,
     // The form that adds one: a server, a pack, a page for the playground.
     sectionAdd: false,
@@ -97,7 +174,16 @@ function residentSettingsPage(getEpoch, invalidateDoor) {
       var f = this.field('VOICE_PROVIDER');
       return f ? meta.defs[f.value || f.fromWorker.toLowerCase()] : undefined;
     },
+    async loadThreadSuggestions() {
+      if (this.miniApp) return;
+      var epoch = getEpoch();
+      try {
+        var result = await this.api('/web/thread-models/checked');
+        if (epoch === getEpoch() && Array.isArray(result.verified)) this.threadChecked = result.verified;
+      } catch (_) { /* Suggestions are optional. The original field still works. */ }
+    },
     picksFor(meta) {
+      if (meta.key === 'CLOUD_TASK_MODEL') return Array.from(new Set(this.threadChecked.concat(meta.picks || [])));
       if (!meta.picks) return [];
       if (Array.isArray(meta.picks)) return meta.picks;
       var f = this.field('VOICE_PROVIDER');
@@ -215,7 +301,7 @@ function residentSettingsPage(getEpoch, invalidateDoor) {
       this.view = 'config';
       var box = this.$refs && this.$refs.config;
       if (box) box.scrollTop = 0;
-      var load = { push: ['loadPushState'], mcp: ['loadMcp', 'loadPlayground'], playground: ['loadPark'], stickers: ['loadStickers'], web: ['loadSites'], tasks: ['loadTasks', 'loadMachine'],
+      var load = { push: ['loadPushState'], mcp: ['loadMcp', 'loadPlayground'], playground: ['loadPark'], stickers: ['loadStickers'], web: ['loadSites'], tasks: ['loadTasks', 'loadMachine', 'loadThreadSuggestions'],
         theme: ['loadLookGuide'], heartbeat: ['loadAlarms'], letter: ['loadLetter'], boxes: ['loadBoxes', 'loadQuota'] }[id] || [];
       load.forEach((name) => { if (this[name]) Promise.resolve(this[name]()).catch(function () {}); });
       await this.loadConfig();
@@ -225,6 +311,7 @@ function residentSettingsPage(getEpoch, invalidateDoor) {
       var dirty = this.view === 'config' && this.config.fields.some((f) => this.configDirty(f.key));
       if (dirty && !confirm('有未保存的更改，是否放弃？')) return false;
       if (dirty) this.fillDrafts();
+      this.threadFinder.stop = true;
       return true;
     },
     // The + of a section that keeps a list.

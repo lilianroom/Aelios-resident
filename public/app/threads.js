@@ -327,6 +327,7 @@ function residentThreadsPage(FAVORITES, pollMs) {
       var add = function (id) { if (id && !seen[id]) { seen[id] = true; list.push(id); } };
       add(this.model.model);
       (this.model.recent || []).forEach(add);
+      this.threadChecked.forEach(add);
       FAVORITES.forEach(add);
       if (this.aeliosModels.curated) this.aeliosModels.items.forEach(function (item) { add(item.id); });
       return list;

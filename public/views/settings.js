@@ -325,6 +325,38 @@
     <!-- threads: where they run, and the roles they are given -->
     <template x-if="configSection === 'tasks' && cloud.on">
       <div class="section">
+        <div class="card section" data-testid="thread-finder" x-show="!miniApp" style="overflow-wrap:anywhere;min-width:0">
+          <b>批量试跑线程模型</b>
+          <p class="hint">获取目录不会试跑。目录里可能有不支持聊天的模型；试跑可能计费，不会更换当前模型。</p>
+          <div class="acts">
+            <button class="btn small" type="button" @click="findThreadModels()" :disabled="Boolean(threadFinder.busy)"
+              x-text="threadFinder.busy === 'list' ? '读取中…' : '获取模型列表'"></button>
+          </div>
+          <template x-if="threadFinder.items.length">
+            <div class="section">
+              <input type="search" x-model="threadFinder.query" placeholder="搜索模型" aria-label="搜索线程模型">
+              <p class="hint" x-text="(threadFinder.limited ? '目录已截取，' : '') + '共 ' + threadFinder.items.length + ' 个，最多显示 60 个匹配项。还可加入 ' + threadFinder.remaining + ' 个。'"></p>
+              <div style="max-height:16rem;overflow:auto">
+                <template x-for="row in threadMatches()" :key="row.id">
+                  <label style="display:flex;align-items:center;gap:.6rem;min-height:44px;padding:4px">
+                    <input type="checkbox" style="width:auto;flex:none" x-model="threadFinder.selected" :value="row.id"
+                      :disabled="row.done || Boolean(threadFinder.busy) || (!threadFinder.selected.includes(row.id) && threadFinder.selected.length >= threadFinder.remaining)">
+                    <span style="flex:1;min-width:0" x-text="row.id"></span>
+                    <small :class="!row.done && row.status && 'error'" x-text="row.done ? '已加入' : row.status"></small>
+                  </label>
+                </template>
+                <p class="hint" x-show="!threadMatches().length">没有匹配的模型</p>
+              </div>
+              <div class="acts">
+                <button class="btn small primary" type="button" @click="runThreadTrials()" :disabled="Boolean(threadFinder.busy) || !threadFinder.selected.length"
+                  x-text="'试跑并加入线程（' + threadFinder.selected.length + '）'"></button>
+                <button class="btn small" type="button" x-show="threadFinder.busy === 'trial'" @click="threadFinder.stop = true"
+                  :disabled="threadFinder.stop" x-text="threadFinder.stop ? '完成当前项后停止' : '停止'"></button>
+              </div>
+            </div>
+          </template>
+          <p class="hint" role="status" x-show="threadFinder.note" x-text="threadFinder.note"></p>
+        </div>
         <p class="group-title">运行环境</p>
         <div class="list">
           <div class="li"><span class="set-name"><span>GitHub Actions</span><small x-show="cloud.github.repo" x-text="cloud.github.repo"></small></span><span class="spacer"></span>

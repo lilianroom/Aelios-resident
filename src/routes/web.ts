@@ -13,6 +13,9 @@ import { handleWorks } from "./works";
 export async function handleWeb(request: Request, env: Env, url: URL, at: At): Promise<Response> {
   const who = await webCaller(env, request, at);
   if (!who) return new Response("unauthorized", { status: 401 });
+  if (url.pathname.startsWith("/web/thread-models/") && who.via !== "web") {
+    return new Response("web key required", { status: 403 });
+  }
   if (url.pathname === "/web/residents/apply-all") return handleApplyAll(request, env, url, who, at);
   if (url.pathname === "/web/residents" || url.pathname === "/web/residents/remove") return handleResidents(request, env, url, who);
   if (url.pathname === "/web/groups" || url.pathname === "/web/group" || url.pathname.startsWith("/web/group/")) return handleGroup(request, env, url);
@@ -311,6 +314,12 @@ export async function handleWeb(request: Request, env: Env, url: URL, at: At): P
       return Response.json({ ok: await agent.webPin(String(body.text ?? "")) });
     case "GET /web/model":
       return Response.json(await agent.webModel());
+    case "GET /web/thread-models/checked":
+      return Response.json({ verified: await agent.webThreadSuggestions() }, { headers: NO_STORE });
+    case "POST /web/thread-models/list":
+      return Response.json(await agent.webThreadCatalog(), { headers: NO_STORE });
+    case "POST /web/thread-models/verify":
+      return Response.json(await agent.webTryThreadModel(body?.id), { headers: NO_STORE });
     case "GET /web/models":
       return Response.json(await agent.webModels());
     case "POST /web/model":
